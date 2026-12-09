@@ -1,0 +1,38 @@
+# ---- 视频素材和成片（太大，也是私人内容）----
+videos/*
+!videos/.gitkeep
+inbox/*
+!inbox/.gitkeep
+
+# 任何位置的音视频和大媒体文件都不进 Git
+*.mov
+*.MOV
+*.mp4
+*.MP4
+*.m4v
+*.mkv
+*.webm
+*.wav
+*.m4a
+*.aac
+*.mp3
+
+# ---- 第三方代码（由 setup.sh 下载和更新）----
+# 注意：.claude/skills/video-use 这个快捷方式要进 Git，不要忽略
+tools/video-use/
+tools/.video-use-previous
+
+# ---- 运行时产物 ----
+tools/watcher/logs/
+tools/watcher/.running/
+__pycache__/
+*.pyc
+.venv/
+
+# ---- API key 和登录凭证 ----
+.env
+*.env
+cookies/
+
+# ---- 系统文件 ----
+.DS_Store

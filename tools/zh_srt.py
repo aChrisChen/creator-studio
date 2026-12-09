@@ -1,0 +1,151 @@
+"""按 video-use 的 EDL 生成中文字幕 master.srt（替代 render.py 的英文两词大写样式）。
+
+规则：按标点和停顿断句，每条不超过 MAX_CHARS 个字；中文之间不加空格；去掉行尾逗号句号。
+时间计算方式和 video-use 的 build_master_srt 相同（输出时间轴）。
+
+用法：
+    python3 tools/zh_srt.py <edit/edl.json>            # 写到 edl.json 同目录的 master.srt
+    python3 tools/zh_srt.py <edit/edl.json> -o <路径>
+然后在 EDL 里写 "subtitles": "<master.srt 的绝对路径>"，渲染时不要加 --build-subtitles。
+只用 Python 标准库，不需要额外安装。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+
+MAX_CHARS = 14       # 每条字幕最多字数（竖屏手机上一行能放下）
+MIN_CHARS = 6        # 少于这个字数时，遇到逗号也不急着断
+PAUSE_S = 0.3        # 词间停顿超过这个就断
+MIN_DUR = 0.4        # 每条至少显示多久
+STRONG = set("。！？!?；;…")
+WEAK = set("，、,：:")
+TRIM = "，。、；：,.;:"
+ASCII_END = re.compile(r"[A-Za-z0-9]$")
+ASCII_START = re.compile(r"^[A-Za-z0-9]")
+
+
+def join(words: list[dict]) -> str:
+    out = ""
+    for w in words:
+        t = (w.get("text") or "").strip()
+        if out and ASCII_END.search(out) and ASCII_START.search(t):
+            out += " "
+        out += t
+    return out
+
+
+def visible_len(s: str) -> int:
+    return len(re.sub(r"[\s，。！？、；：,.!?;:…]", "", s))
+
+
+def _n(ws: list[dict]) -> int:
+    return visible_len(join(ws))
+
+
+def _split_long(clause: list[dict]) -> list[list[dict]]:
+    """超过 MAX_CHARS 的一句，在词的边界上切成字数尽量均匀的几段（避免剩下一两个字的尾巴）。"""
+    total = _n(clause)
+    if total <= MAX_CHARS:
+        return [clause]
+    k = -(-total // MAX_CHARS)          # 需要切成几段
+    target = total / k
+    parts, cur, acc = [], [], 0
+    for w in clause:
+        wn = visible_len(w.get("text") or "")
+        if cur and len(parts) < k - 1 and acc + wn / 2 > target * (len(parts) + 1):
+            parts.append(cur)
+            cur = []
+        cur.append(w)
+        acc += wn
+    parts.append(cur)
+    return parts
+
+
+def chunk(words: list[dict]) -> list[list[dict]]:
+    # 1. 先按标点和停顿切成短句
+    clauses, cur = [], []
+    for i, w in enumerate(words):
+        cur.append(w)
+        t = (w.get("text") or "").strip()
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        gap = (nxt["start"] - w["end"]) if nxt else 0.0
+        if nxt is None or (t and t[-1] in STRONG | WEAK) or gap >= PAUSE_S:
+            clauses.append(cur)
+            cur = []
+    # 2. 太长的句子均匀切开
+    pieces = [p for c in clauses for p in _split_long(c)]
+    # 3. 太短的相邻小句合并（中间没有长停顿、合并后不超长、不跨句号）
+    merged: list[list[dict]] = []
+    for p in pieces:
+        if merged:
+            prev = merged[-1]
+            last = (prev[-1].get("text") or "").strip()
+            gap = p[0]["start"] - prev[-1]["end"]
+            if ((_n(prev) < MIN_CHARS or _n(p) < MIN_CHARS) and _n(prev) + _n(p) <= MAX_CHARS
+                    and gap < PAUSE_S and not (last and last[-1] in STRONG)):
+                merged[-1] = prev + p
+                continue
+        merged.append(p)
+    return merged
+
+
+def ts(sec: float) -> str:
+    ms = int(round(sec * 1000))
+    h, ms = divmod(ms, 3600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def build(edl_path: Path, out_path: Path) -> int:
+    edl = json.loads(edl_path.read_text(encoding="utf-8"))
+    tr_dir = edl_path.parent / "transcripts"
+    entries, offset = [], 0.0
+    for r in edl["ranges"]:
+        src, a, b = r["source"], float(r["start"]), float(r["end"])
+        tr = tr_dir / f"{src}.json"
+        if tr.exists():
+            # 只取中点落在这一段里的词：被剪掉的词（比如切掉的"呃"）即使边缘擦到也不会进字幕
+            words = [w for w in json.loads(tr.read_text(encoding="utf-8")).get("words", [])
+                     if w.get("type") == "word" and a <= (w["start"] + w["end"]) / 2 <= b
+                     and (w.get("text") or "").strip()]
+            for c in chunk(words):
+                s = max(a, c[0]["start"]) - a + offset
+                e = min(b, c[-1]["end"]) - a + offset
+                e = max(e, s + MIN_DUR)
+                text = join(c).rstrip(TRIM)
+                if text:
+                    entries.append((s, e, text))
+        else:
+            print(f"  没有 {src} 的转写，这一段不加字幕")
+        offset += b - a
+    entries.sort()
+    # 防止相邻字幕重叠
+    for i in range(len(entries) - 1):
+        s, e, t = entries[i]
+        if e > entries[i + 1][0]:
+            entries[i] = (s, max(s + 0.05, entries[i + 1][0]), t)
+    lines = []
+    for i, (s, e, t) in enumerate(entries, 1):
+        lines += [str(i), f"{ts(s)} --> {ts(e)}", t, ""]
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    return len(entries)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="按 EDL 生成中文字幕")
+    ap.add_argument("edl", type=Path)
+    ap.add_argument("-o", "--out", type=Path, default=None)
+    args = ap.parse_args()
+    edl = args.edl.resolve()
+    out = (args.out or edl.parent / "master.srt").resolve()
+    n = build(edl, out)
+    print(f"中文字幕 → {out}（{n} 条）")
+
+
+if __name__ == "__main__":
+    main()
