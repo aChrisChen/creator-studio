@@ -44,7 +44,7 @@ while :; do
       --permission-mode acceptEdits --allowedTools "${ALLOWED[@]}" ) >> "$log" 2>&1
   echo "== $(date) 结束" >> "$log"
 
-  if [ -f "$dir/edit/final.mp4" ]; then
+  if [ -f "$dir/final.mp4" ]; then
     notify "Creator Studio" "剪好了：$(basename "$dir")"
   else
     notify "Creator Studio" "没剪完：$(basename "$dir")，看 tools/watcher/logs"

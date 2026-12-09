@@ -68,8 +68,8 @@ cmd_install() {
   1. 在 videos/ 下建一个文件夹，比如 videos/2026-12-08-QKV/，把原片放进去
   2. 在终端里进入那个文件夹，运行 claude
   3. 说：剪成抖音口播
-  4. 确认它给的方案，成片在 edit/final.mp4
-转写用的是本地中文模型，不需要 ElevenLabs，也不用绑定信用卡。"
+  4. 确认它给的方案，成片是那个文件夹里的 final.mp4
+转写用本地中文模型，免费，不需要任何 API key。"
 }
 
 cmd_update() {
