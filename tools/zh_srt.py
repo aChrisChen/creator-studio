@@ -6,6 +6,7 @@
 用法：
     python3 tools/zh_srt.py <edit/edl.json> --kw 选票,任命      # 生成 master.srt 和 master.ass
 同时写出 master.ass（1080×1920，大号粗体，--kw 里的关键词标金色并放大）。
+有动画时加 --anim 开始-结束（成片时间，秒），这些段的字幕移到动画和圆形人像之间。
 烧字幕用 master.ass：render.py 加 --no-subtitles，再用 ffmpeg 的 ass 滤镜单独烧录。
 只用 Python 标准库，不需要额外安装。
 """
@@ -123,7 +124,11 @@ def highlight(text: str, keywords: list[str]) -> str:
                 .replace("\x01", "{\\r}"))
 
 
-def write_ass(entries, out_path: Path, keywords: list[str], font: str) -> None:
+ANIM_SUB_Y = 1000    # 动画段字幕底边的 y：放在动画和圆形人像之间，不压脸
+
+
+def write_ass(entries, out_path: Path, keywords: list[str], font: str,
+              anim: list[tuple[float, float]] = ()) -> None:
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -138,12 +143,16 @@ Style: Default,{font},{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    rows = [f"Dialogue: 0,{ass_ts(s)},{ass_ts(e)},Default,,0,0,0,,{highlight(t, keywords)}"
+    def pos(s, e):
+        mid = (s + e) / 2
+        return f"{{\\an2\\pos(540,{ANIM_SUB_Y})}}" if any(a <= mid <= b for a, b in anim) else ""
+    rows = [f"Dialogue: 0,{ass_ts(s)},{ass_ts(e)},Default,,0,0,0,,{pos(s, e)}{highlight(t, keywords)}"
             for s, e, t in entries]
     out_path.write_text(head + "\n".join(rows) + "\n", encoding="utf-8")
 
 
-def build(edl_path: Path, out_path: Path, keywords: list[str] = (), font: str = "PingFang SC") -> int:
+def build(edl_path: Path, out_path: Path, keywords: list[str] = (), font: str = "PingFang SC",
+          anim: list[tuple[float, float]] = ()) -> int:
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
     tr_dir = edl_path.parent / "transcripts"
     entries, offset = [], 0.0
@@ -175,7 +184,7 @@ def build(edl_path: Path, out_path: Path, keywords: list[str] = (), font: str = 
     for i, (s, e, t) in enumerate(entries, 1):
         lines += [str(i), f"{ts(s)} --> {ts(e)}", t, ""]
     out_path.write_text("\n".join(lines), encoding="utf-8")
-    write_ass(entries, out_path.with_suffix(".ass"), list(keywords), font)
+    write_ass(entries, out_path.with_suffix(".ass"), list(keywords), font, list(anim))
     return len(entries)
 
 
@@ -184,12 +193,14 @@ def main() -> None:
     ap.add_argument("edl", type=Path)
     ap.add_argument("-o", "--out", type=Path, default=None)
     ap.add_argument("--kw", default="", help="要高亮的关键词，逗号分隔")
+    ap.add_argument("--anim", default="", help="动画段（成片时间），如 24.1-31.5,40-45；这些段的字幕移到圆形人像上方")
     ap.add_argument("--font", default="PingFang SC", help="字幕字体（Mac 上默认 PingFang SC）")
     args = ap.parse_args()
     edl = args.edl.resolve()
     out = (args.out or edl.parent / "master.srt").resolve()
     kws = [k.strip() for k in args.kw.replace("，", ",").split(",") if k.strip()]
-    n = build(edl, out, kws, args.font)
+    anim = [tuple(float(x) for x in seg.split("-")) for seg in args.anim.split(",") if seg.strip()]
+    n = build(edl, out, kws, args.font, anim)
     print(f"中文字幕 → {out} 和 {out.with_suffix('.ass')}（{n} 条，关键词 {len(kws)} 个）")
 
 
