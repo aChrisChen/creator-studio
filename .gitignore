@@ -3,6 +3,7 @@ videos/*
 !videos/.gitkeep
 inbox/*
 !inbox/.gitkeep
+!inbox/README.md
 
 # 任何位置的音视频和大媒体文件都不进 Git
 *.mov
