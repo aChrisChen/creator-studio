@@ -53,7 +53,15 @@ creator-studio/
 
 ## 安装（macOS，Apple Silicon）
 
-需要 [Homebrew](https://brew.sh) 和已登录的 [Claude Code](https://claude.com/claude-code)。
+需要 [Homebrew](https://brew.sh) 和 Claude Code 命令行版（`claude` 命令）。Claude 桌面版不带这个命令；只用手动模式可以不装，自动模式必须装。
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc   # 装到 ~/.local/bin，需要加进 PATH
+claude --version
+claude          # 第一次运行时用 Claude 账号登录，完成后输入 /exit
+```
+
 
 ```bash
 cd creator-studio
@@ -87,6 +95,8 @@ Claude 先给方案（剪哪里、标题、动画分镜），确认后才剪。�
 bash tools/watcher/install.sh             # 安装一次
 bash tools/watcher/install.sh uninstall   # 卸载
 ```
+
+需要先装好并登录 `claude` 命令（见上面的安装）。后台每次剪辑都调用 `claude -p`，用的是你 Claude 账号的额度。
 
 之后把视频放进 `inbox/`，它会被移到 `videos/` 下的新文件夹并在后台剪完，开始和结束时弹系统通知。自动模式不等确认，所有判断和"待确认"事项写在 `edit/project.md` 的最上面。日志在 `tools/watcher/logs/`。
 
