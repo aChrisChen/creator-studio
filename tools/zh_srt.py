@@ -4,9 +4,9 @@
 时间计算方式和 video-use 的 build_master_srt 相同（输出时间轴）。
 
 用法：
-    python3 tools/zh_srt.py <edit/edl.json>            # 写到 edl.json 同目录的 master.srt
-    python3 tools/zh_srt.py <edit/edl.json> -o <路径>
-然后在 EDL 里写 "subtitles": "<master.srt 的绝对路径>"，渲染时不要加 --build-subtitles。
+    python3 tools/zh_srt.py <edit/edl.json> --kw 选票,任命      # 生成 master.srt 和 master.ass
+同时写出 master.ass（1080×1920，大号粗体，--kw 里的关键词标金色并放大）。
+烧字幕用 master.ass：render.py 加 --no-subtitles，再用 ffmpeg 的 ass 滤镜单独烧录。
 只用 Python 标准库，不需要额外安装。
 """
 
@@ -17,7 +17,7 @@ import json
 import re
 from pathlib import Path
 
-MAX_CHARS = 14       # 每条字幕最多字数（竖屏手机上一行能放下）
+MAX_CHARS = 12       # 每条字幕最多字数（84px 字号下一行能放下）
 MIN_CHARS = 6        # 少于这个字数时，遇到逗号也不急着断
 PAUSE_S = 0.3        # 词间停顿超过这个就断
 MIN_DUR = 0.4        # 每条至少显示多久
@@ -101,7 +101,49 @@ def ts(sec: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def build(edl_path: Path, out_path: Path) -> int:
+FONT_SIZE = 84       # 1080×1920 画面上的像素字号
+KW_SIZE = 96         # 关键词字号
+KW_COLOR = "&H0015CCFA"  # 金色（和标题高亮同色），ASS 是 BGR 顺序
+MARGIN_V = 450       # 字幕底边离画面底部的距离（避开平台的标题和按钮）
+
+
+def ass_ts(sec: float) -> str:
+    cs = int(round(sec * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def highlight(text: str, keywords: list[str]) -> str:
+    for k in sorted(keywords, key=len, reverse=True):
+        if k and k in text:
+            text = text.replace(k, "\x00" + k + "\x01")
+    return (text.replace("\x00", f"{{\\c{KW_COLOR}&\\fs{KW_SIZE}}}")
+                .replace("\x01", "{\\r}"))
+
+
+def write_ass(entries, out_path: Path, keywords: list[str], font: str) -> None:
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{font},{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,2,40,40,{MARGIN_V},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    rows = [f"Dialogue: 0,{ass_ts(s)},{ass_ts(e)},Default,,0,0,0,,{highlight(t, keywords)}"
+            for s, e, t in entries]
+    out_path.write_text(head + "\n".join(rows) + "\n", encoding="utf-8")
+
+
+def build(edl_path: Path, out_path: Path, keywords: list[str] = (), font: str = "PingFang SC") -> int:
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
     tr_dir = edl_path.parent / "transcripts"
     entries, offset = [], 0.0
@@ -133,6 +175,7 @@ def build(edl_path: Path, out_path: Path) -> int:
     for i, (s, e, t) in enumerate(entries, 1):
         lines += [str(i), f"{ts(s)} --> {ts(e)}", t, ""]
     out_path.write_text("\n".join(lines), encoding="utf-8")
+    write_ass(entries, out_path.with_suffix(".ass"), list(keywords), font)
     return len(entries)
 
 
@@ -140,11 +183,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="按 EDL 生成中文字幕")
     ap.add_argument("edl", type=Path)
     ap.add_argument("-o", "--out", type=Path, default=None)
+    ap.add_argument("--kw", default="", help="要高亮的关键词，逗号分隔")
+    ap.add_argument("--font", default="PingFang SC", help="字幕字体（Mac 上默认 PingFang SC）")
     args = ap.parse_args()
     edl = args.edl.resolve()
     out = (args.out or edl.parent / "master.srt").resolve()
-    n = build(edl, out)
-    print(f"中文字幕 → {out}（{n} 条）")
+    kws = [k.strip() for k in args.kw.replace("，", ",").split(",") if k.strip()]
+    n = build(edl, out, kws, args.font)
+    print(f"中文字幕 → {out} 和 {out.with_suffix('.ass')}（{n} 条，关键词 {len(kws)} 个）")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 由 launchd 在 inbox/ 有变化时调用：把 inbox 里的视频逐个移到 videos/ 下的新文件夹，
+# 由 launchd 在 inbox/ 有变化时调用：把 inbox 里的视频（或装着多段原片的文件夹）逐个移到 videos/ 下的新文件夹，
 # 再用 Claude Code 的非交互模式（claude -p）按自动模式剪辑。也可以手动运行：bash tools/watcher/process_inbox.sh
 set -uo pipefail
 
@@ -24,18 +24,34 @@ ALLOWED=(
   "Bash(mkdir:*)" "Bash(mv:*)" "Bash(cp:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(head:*)" "Bash(tail:*)"
 )
 
+# inbox 里的每一项是一条视频：
+#   单个视频文件 → 一条视频
+#   一个文件夹   → 一条视频，里面的多段原片一起剪，文件夹名当主题
+
+count_videos() { find "$1" -maxdepth 1 -type f \( -iname '*.mov' -o -iname '*.mp4' -o -iname '*.m4v' \) | wc -l | tr -d ' '; }
+size_of() { du -sk "$1" 2>/dev/null | cut -f1 || echo gone; }
+
 while :; do
-  f="$(find "$INBOX" -maxdepth 1 -type f \( -iname '*.mov' -o -iname '*.mp4' -o -iname '*.m4v' \) | sort | head -1)"
-  [ -z "$f" ] && break
+  item="$(find "$INBOX" -mindepth 1 -maxdepth 1 ! -name '.*' \( -type d -o -iname '*.mov' -o -iname '*.mp4' -o -iname '*.m4v' \) | sort | head -1)"
+  [ -z "$item" ] && break
 
-  # 等文件拷完：连续 5 秒大小不变
-  prev=-1; size="$(stat -f%z "$f")"
-  while [ "$prev" != "$size" ]; do sleep 5; prev="$size"; size="$(stat -f%z "$f" 2>/dev/null || echo gone)"; done
-  [ -f "$f" ] || continue
+  # 等拷完：连续 10 秒大小不变；文件夹要等到里面至少有一段视频（最多等 2 分钟）
+  waited=0; prev=-1; size="$(size_of "$item")"
+  while [ "$prev" != "$size" ] || { [ -d "$item" ] && [ "$(count_videos "$item")" = 0 ] && [ $waited -lt 120 ]; }; do
+    sleep 10; waited=$((waited + 10)); prev="$size"; size="$(size_of "$item")"
+  done
+  [ -e "$item" ] || continue
+  if [ -d "$item" ] && [ "$(count_videos "$item")" = 0 ]; then
+    notify "Creator Studio" "$(basename "$item") 里没有视频，先跳过"; break
+  fi
 
-  name="$(basename "$f")"; stem="${name%.*}"
+  name="$(basename "$item")"; stem="${name%.*}"; [ -d "$item" ] && stem="$name"
   dir="$STUDIO/videos/$(date +%Y%m%d-%H%M)-$stem"
-  mkdir -p "$dir" && mv "$f" "$dir/" || { notify "Creator Studio" "没法移动 $name，看日志"; break; }
+  if [ -d "$item" ]; then
+    mv "$item" "$dir" || { notify "Creator Studio" "没法移动 $name，看日志"; break; }
+  else
+    mkdir -p "$dir" && mv "$item" "$dir/" || { notify "Creator Studio" "没法移动 $name，看日志"; break; }
+  fi
   log="$LOGDIR/$(date +%Y%m%d-%H%M%S)-$stem.log"
 
   notify "Creator Studio" "开始剪辑：$name"

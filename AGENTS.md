@@ -10,7 +10,8 @@
 
 ## 文件夹约定
 
-- 每个视频一个文件夹：`videos/<YYYY-MM-DD-主题>/`。这一层只放两样东西：**原片**（原样不动）和**最新成片 `final.mp4`**。
+- 每个视频一个文件夹：`videos/<YYYY-MM-DD-主题>/`。这一层只放两样东西：**原片**（原样不动，可能有多段）和**最新成片 `final.mp4`**。
+- 多段原片是同一条视频分几次录的：一起转写，按内容挑每句最好的一遍拼起来，不要按文件顺序简单首尾相接。
 - 其余所有东西（转写、EDL、字幕、动画、`project.md`、旧版本）都放在 `edit/` 里。
 - 渲染时成片直接输出到视频文件夹下的 `final.mp4`（不是 `edit/final.mp4`）。
 - 返工：重新渲染前，先把现有的 `final.mp4` 移到 `edit/v1.mp4`、`edit/v2.mp4`……（编号递增），不覆盖旧版本。
@@ -46,9 +47,10 @@
 ## 字幕：用中文字幕脚本
 
 - 不要用 `render.py --build-subtitles`（它是英文的两词大写样式）。
-- 写好 `edit/edl.json` 后运行：`python3 <本仓库根目录>/tools/zh_srt.py edit/edl.json`，生成 `edit/master.srt`（按标点和停顿断句，每条不超过 14 个字）。
-  然后在 EDL 里写 `"subtitles": "<master.srt 的绝对路径>"` 再渲染。
-- render.py 的字幕字体固定是 Helvetica。渲染后截一帧检查中文是否正常显示；如果中文显示异常，渲染时加 `--no-subtitles`，再用 ffmpeg 的 subtitles 滤镜以 `FontName=PingFang SC` 单独烧录字幕。
+- 写好 `edit/edl.json` 后运行：`python3 <本仓库根目录>/tools/zh_srt.py edit/edl.json --kw 关键词1,关键词2`，
+  生成 `edit/master.srt` 和 `edit/master.ass`（按标点和停顿断句，每条不超过 12 个字，84px 粗体，关键词金色放大到 96px）。
+- 关键词：挑撑起观点的词（核心概念、关键数字、人名），全片 5–8 个，同一条字幕最多一个。方案里列出来给我看。
+- 渲染时 render.py 加 `--no-subtitles`，再用 ffmpeg 的 `ass=edit/master.ass` 滤镜烧录（和标题、动画合成在同一步）。渲染后截几帧检查中文和高亮是否正常。
 - 动画里的中文用系统自带字体 PingFang SC。
 
 ## 工作方式
