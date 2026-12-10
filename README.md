@@ -113,7 +113,7 @@ bash tools/watcher/install.sh uninstall   # 卸载
 
 - 本地转写可能漏掉"嗯""啊"；中英混说的技术词可能识别错，需要在字幕里修正。
 - 字幕时间可能比声音早约 0.1 秒。
-- 项目放在"文稿"这类受 macOS 保护的文件夹时，自动模式可能需要给 `/bin/bash` 开"完全磁盘访问权限"。
+- 项目不要放在 Documents、Desktop、Downloads 这些受 macOS 保护的文件夹里，否则后台的自动模式会报 `Operation not permitted`。推荐放在 `~/creator-studio`。
 
 ## 计划
 
