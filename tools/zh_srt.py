@@ -22,6 +22,7 @@ MAX_CHARS = 12       # 每条字幕最多字数（84px 字号下一行能放下�
 MIN_CHARS = 6        # 少于这个字数时，遇到逗号也不急着断
 PAUSE_S = 0.3        # 词间停顿超过这个就断
 MIN_DUR = 0.4        # 每条至少显示多久
+CUT_JOIN_S = 1.0     # 同一素材里剪掉不超过这么久（几个口头词）时，前后仍可合成一条字幕
 STRONG = set("。！？!?；;…")
 WEAK = set("，、,：:")
 TRIM = "，。、；：,.;:"
@@ -77,7 +78,7 @@ def chunk(words: list[dict]) -> list[list[dict]]:
         t = (w.get("text") or "").strip()
         nxt = words[i + 1] if i + 1 < len(words) else None
         gap = (nxt["start"] - w["end"]) if nxt else 0.0
-        if nxt is None or (t and t[-1] in STRONG | WEAK) or gap >= PAUSE_S:
+        if nxt is None or (t and t[-1] in STRONG | WEAK) or gap >= PAUSE_S or nxt.get("_cut"):
             clauses.append(cur)
             cur = []
     # 2. 太长的句子均匀切开
@@ -90,7 +91,7 @@ def chunk(words: list[dict]) -> list[list[dict]]:
             last = (prev[-1].get("text") or "").strip()
             gap = p[0]["start"] - prev[-1]["end"]
             if ((_n(prev) < MIN_CHARS or _n(p) < MIN_CHARS) and _n(prev) + _n(p) <= MAX_CHARS
-                    and gap < PAUSE_S and not (last and last[-1] in STRONG)):
+                    and gap < PAUSE_S and not (last and last[-1] in STRONG) and not p[0].get("_cut")):
                 merged[-1] = prev + p
                 continue
         merged.append(p)
@@ -158,25 +159,34 @@ def build(edl_path: Path, out_path: Path, keywords: list[str] = (), font: str = 
           anim: list[tuple[float, float]] = ()) -> int:
     edl = json.loads(edl_path.read_text(encoding="utf-8"))
     tr_dir = edl_path.parent / "transcripts"
-    entries, offset = [], 0.0
+    # 先把所有保留下来的词换算到成片时间轴上，再统一断句：
+    # 这样一句话中间被剪掉几个字（跳切）时，前后两半仍会合成一条字幕。
+    # 例外：两段素材之间原本隔得远（换了素材，或中间剪掉了超过 CUT_JOIN_S 秒），字幕在这里强制断开。
+    out_words, offset, prev = [], 0.0, None
     for r in edl["ranges"]:
         src, a, b = r["source"], float(r["start"]), float(r["end"])
+        far = prev is None or prev[0] != src or a - prev[1] > CUT_JOIN_S
+        prev = (src, b)
+        first = True
         tr = tr_dir / f"{src}.json"
         if tr.exists():
             # 只取中点落在这一段里的词：被剪掉的词（比如切掉的"呃"）即使边缘擦到也不会进字幕
-            words = [w for w in json.loads(tr.read_text(encoding="utf-8")).get("words", [])
-                     if w.get("type") == "word" and a <= (w["start"] + w["end"]) / 2 <= b
-                     and (w.get("text") or "").strip()]
-            for c in chunk(words):
-                s = max(a, c[0]["start"]) - a + offset
-                e = min(b, c[-1]["end"]) - a + offset
-                e = max(e, s + MIN_DUR)
-                text = join(c).rstrip(TRIM)
-                if text:
-                    entries.append((s, e, text))
+            for w in json.loads(tr.read_text(encoding="utf-8")).get("words", []):
+                if (w.get("type") == "word" and a <= (w["start"] + w["end"]) / 2 <= b
+                        and (w.get("text") or "").strip()):
+                    out_words.append({**w, "start": max(a, w["start"]) - a + offset,
+                                      "end": min(b, w["end"]) - a + offset,
+                                      "_cut": far and first})
+                    first = False
         else:
             print(f"  没有 {src} 的转写，这一段不加字幕")
         offset += b - a
+    entries = []
+    for c in chunk(out_words):
+        s0, e0 = c[0]["start"], max(c[-1]["end"], c[0]["start"] + MIN_DUR)
+        text = join(c).rstrip(TRIM)
+        if text:
+            entries.append((s0, e0, text))
     entries.sort()
     # 防止相邻字幕重叠
     for i in range(len(entries) - 1):
