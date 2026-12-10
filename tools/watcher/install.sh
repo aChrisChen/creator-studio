@@ -1,7 +1,8 @@
 #!/bin/bash
 # 安装 / 卸载 inbox 自动剪辑（macOS launchd）。
 #   bash tools/watcher/install.sh            安装：之后把视频放进 inbox/ 就会自动开始剪
-#   bash tools/watcher/install.sh uninstall  卸载
+#   bash tools/watcher/install.sh uninstall  暂停（卸载）
+# 两种操作都会更新 inbox/README.md 最上面的状态。
 set -euo pipefail
 
 STUDIO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -12,7 +13,8 @@ DOMAIN="gui/$(id -u)"
 if [[ "${1:-}" == "uninstall" ]]; then
   launchctl bootout "$DOMAIN" "$PLIST" 2>/dev/null || true
   rm -f "$PLIST"
-  echo "已卸载。inbox 不再自动处理。"
+  bash "$STUDIO/tools/watcher/status.sh" "自动模式已暂停"
+  echo "已暂停。inbox 不再自动处理（inbox/README.md 已更新状态）。"
   exit 0
 fi
 
@@ -35,6 +37,7 @@ cat > "$PLIST" <<EOF
 EOF
 
 launchctl bootout "$DOMAIN" "$PLIST" 2>/dev/null || true
+bash "$STUDIO/tools/watcher/status.sh" "自动模式已开启"
 launchctl bootstrap "$DOMAIN" "$PLIST"
 echo "已安装。把视频放进 $STUDIO/inbox/ 就会自动剪辑，开始和结束时会弹系统通知。"
 echo "日志在 tools/watcher/logs/。卸载：bash tools/watcher/install.sh uninstall"

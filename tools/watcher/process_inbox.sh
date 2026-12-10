@@ -55,6 +55,7 @@ while :; do
   log="$LOGDIR/$(date +%Y%m%d-%H%M%S)-$stem.log"
 
   notify "Creator Studio" "开始剪辑：$name"
+  bash "$STUDIO/tools/watcher/status.sh" "正在剪：$(basename "$dir")"
   echo "== $(date) 开始：$dir" >> "$log"
   ( cd "$dir" && claude -p "$(cat "$STUDIO/tools/watcher/auto_prompt.md")" \
       --permission-mode acceptEdits --allowedTools "${ALLOWED[@]}" ) >> "$log" 2>&1
@@ -62,7 +63,9 @@ while :; do
 
   if [ -f "$dir/final.mp4" ]; then
     notify "Creator Studio" "剪好了：$(basename "$dir")"
+    bash "$STUDIO/tools/watcher/status.sh" "剪好了：$(basename "$dir")"
   else
     notify "Creator Studio" "没剪完：$(basename "$dir")，看 tools/watcher/logs"
+    bash "$STUDIO/tools/watcher/status.sh" "没剪完：$(basename "$dir")，看 tools/watcher/logs"
   fi
 done

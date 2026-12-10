@@ -1,5 +1,7 @@
 # inbox：放进来就自动剪
 
+{{STATUS}}
+
 先安装一次自动模式：`bash tools/watcher/install.sh`（需要 `claude` 命令，见项目 README）。
 
 ## 怎么放
@@ -22,4 +24,4 @@
 ## 注意
 
 - 电脑睡眠时不会剪。醒来后运行 `bash tools/watcher/process_inbox.sh` 补上。
-- 这个 README 不会被当成视频，不用移走。
+- 这个 README 不会被当成视频，不用移走。它由 `tools/watcher/status.sh` 自动生成，要改说明请改 `tools/watcher/inbox_README.md`。

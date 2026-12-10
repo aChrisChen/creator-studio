@@ -93,8 +93,10 @@ Claude 先给方案（剪哪里、标题、动画分镜），确认后才剪。�
 
 ```bash
 bash tools/watcher/install.sh             # 安装一次
-bash tools/watcher/install.sh uninstall   # 卸载
+bash tools/watcher/install.sh uninstall   # 暂停
 ```
+
+当前是开启还是暂停、最近一次剪了什么，写在 `inbox/README.md` 的最上面，开启、暂停、每条开始和结束时都会自动更新。
 
 需要先装好并登录 `claude` 命令（见上面的安装）。后台每次剪辑都调用 `claude -p`，用的是你 Claude 账号的额度。
 
