@@ -39,8 +39,11 @@ def join(words: list[dict]) -> str:
     return out
 
 
-def visible_len(s: str) -> int:
-    return len(re.sub(r"[\s，。！？、；：,.!?;:…]", "", s))
+def visible_len(s: str) -> float:
+    """显示宽度，按汉字计：英文字母和数字大约半个汉字宽。"""
+    s = re.sub(r"[\s，。！？、；：,.!?;:…]", "", s)
+    ascii_n = len(re.findall(r"[A-Za-z0-9]", s))
+    return len(s) - ascii_n + ascii_n * 0.5
 
 
 def _n(ws: list[dict]) -> int:
