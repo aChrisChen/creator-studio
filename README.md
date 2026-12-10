@@ -65,9 +65,12 @@ claude          # 第一次运行时用 Claude 账号登录，完成后输入 /e
 
 
 ```bash
-cd creator-studio
+git clone https://github.com/<你的用户名>/creator-studio.git ~/creator-studio
+cd ~/creator-studio
 bash setup.sh
 ```
+
+项目不要放在 Documents、Desktop、Downloads 里（见"已知限制"）。视频、video-use 和语音模型都不在仓库里，换电脑后由 `setup.sh` 重新下载；旧视频需要自己拷过去。
 
 它会安装 ffmpeg、uv、Node.js，下载 video-use，并下载本地中文语音模型（约 1GB，存在 `~/.cache/modelscope`）。
 
